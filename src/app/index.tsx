@@ -1,98 +1,259 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+ import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useState } from 'react';
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+type Task = {
+  id: string;
+  title: string;
+  completed: boolean;
+};
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+const STORAGE_KEY = 'my_tasks';
 
 export default function HomeScreen() {
+  const [task, setTask] = useState('');
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    loadTasks();
+  }, []);
+
+  useEffect(() => {
+    if (isLoaded) {
+      saveTasks();
+    }
+  }, [tasks, isLoaded]);
+
+  const loadTasks = async () => {
+    try {
+      const savedTasks = await AsyncStorage.getItem(STORAGE_KEY);
+
+      if (savedTasks !== null) {
+        setTasks(JSON.parse(savedTasks));
+      }
+    } catch (error) {
+      console.log('Error loading tasks:', error);
+    } finally {
+      setIsLoaded(true);
+    }
+  };
+
+  const saveTasks = async () => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    } catch (error) {
+      console.log('Error saving tasks:', error);
+    }
+  };
+
+  const addTask = () => {
+    if (task.trim() === '') return;
+
+    const newTask = {
+      id: Date.now().toString(),
+      title: task.trim(),
+      completed: false,
+    };
+
+    setTasks(previous => [...previous, newTask]);
+    setTask('');
+  };
+
+  const completeTask = (id: string) => {
+    setTasks(previous =>
+      previous.map(item =>
+        item.id === id
+          ? { ...item, completed: !item.completed }
+          : item
+      )
+    );
+  };
+
+  const deleteTask = (id: string) => {
+    setTasks(previous => previous.filter(item => item.id !== id));
+
+    if (editingId === id) {
+      setEditingId(null);
+      setTask('');
+    }
+  };
+
+  const editTask = (item: Task) => {
+    setTask(item.title);
+    setEditingId(item.id);
+  };
+
+  const updateTask = () => {
+    if (task.trim() === '' || editingId === null) return;
+
+    setTasks(previous =>
+      previous.map(item =>
+        item.id === editingId
+          ? { ...item, title: task.trim() }
+          : item
+      )
+    );
+
+    setTask('');
+    setEditingId(null);
+  };
+
+  if (!isLoaded) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.title}>Loading Tasks...</Text>
+      </View>
+    );
+  }
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <View style={styles.container}>
+      <Text style={styles.title}>My Task Manager</Text>
+      <Text style={styles.subtitle}>Manage Your Daily Tasks</Text>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      <TextInput
+        style={styles.input}
+        placeholder="Enter your task"
+        value={task}
+        onChangeText={setTask}
+      />
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+      <TouchableOpacity
+        style={styles.button}
+        onPress={editingId ? updateTask : addTask}
+      >
+        <Text style={styles.buttonText}>
+          {editingId ? 'Update Task' : 'Add Task'}
+        </Text>
+      </TouchableOpacity>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+      <FlatList
+        data={tasks}
+        keyExtractor={item => item.id}
+        renderItem={({ item }) => (
+          <View style={styles.task}>
+            <TouchableOpacity
+              style={styles.taskContent}
+              onPress={() => completeTask(item.id)}
+            >
+              <Text style={item.completed ? styles.completed : styles.taskText}>
+                {item.completed ? '✓ ' : '○ '}
+                {item.title}
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={styles.editButton}
+                onPress={() => editTask(item)}
+              >
+                <Text style={styles.editText}>Edit</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={() => deleteTask(item.id)}
+              >
+                <Text style={styles.deleteText}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      />
+
+      <Text style={styles.count}>Total Tasks: {tasks.length}</Text>
+      <Text style={styles.count}>
+        Completed: {tasks.filter(item => item.completed).length}
+      </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    backgroundColor: '#f0f6ff',
+    padding: 25,
+    paddingTop: 80,
   },
   title: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#1d4ed8',
     textAlign: 'center',
   },
-  code: {
-    textTransform: 'uppercase',
+  subtitle: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginVertical: 20,
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  input: {
+    backgroundColor: 'white',
+    padding: 15,
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  button: {
+    backgroundColor: '#2563eb',
+    padding: 15,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  buttonText: {
+    color: 'white',
+    fontWeight: 'bold',
+  },
+  task: {
+    backgroundColor: 'white',
+    padding: 15,
+    marginTop: 12,
+    borderRadius: 8,
+  },
+  taskContent: {
+    paddingBottom: 10,
+  },
+  taskText: {
+    fontSize: 16,
+  },
+  completed: {
+    fontSize: 16,
+    color: 'green',
+    textDecorationLine: 'line-through',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  editButton: {
+    backgroundColor: '#dbeafe',
+    padding: 8,
+    borderRadius: 6,
+  },
+  editText: {
+    color: '#1d4ed8',
+    fontWeight: 'bold',
+  },
+  deleteButton: {
+    backgroundColor: '#fee2e2',
+    padding: 8,
+    borderRadius: 6,
+  },
+  deleteText: {
+    color: '#dc2626',
+    fontWeight: 'bold',
+  },
+  count: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginTop: 20,
   },
 });
